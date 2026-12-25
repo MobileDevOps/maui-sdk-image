@@ -35,4 +35,8 @@ jobs:
     steps:
       - name: Checkout Repo
         uses: actions/checkout@v7
+      # aapt2 of .NET for Android exists for x86_64 only, see "Run it on arm64" in README.md
+      - name: Set up x86_64 emulation
+        if: runner.arch == 'ARM64'
+        run: docker run --privileged --rm tonistiigi/binfmt --install amd64
       - run: make test DOTNET=${{ matrix.dotnet }}

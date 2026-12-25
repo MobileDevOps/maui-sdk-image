@@ -119,8 +119,8 @@ trap finish EXIT
 # --- Build ------------------------------------------------------------------------------
 
 args=(publish "$project" -f "$framework" -c "$configuration")
-# MSBuild separates properties at ";", so it has to be escaped
-[ -z "$format" ] || args+=("-p:AndroidPackageFormats=${format//;/%3B}")
+# The quotes keep MSBuild from reading the ";" as the start of another property
+[ -z "$format" ] || args+=("-p:AndroidPackageFormats=\"$format\"")
 if [ -n "$output" ]; then
   args+=(-o "$output")
 else

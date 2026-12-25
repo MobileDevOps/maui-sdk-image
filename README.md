@@ -212,9 +212,16 @@ workflows:
 
 ## Run it on arm64
 
-The .NET 11 image runs natively on arm64, for example on a Mac with Apple silicon or on arm64 CI runners.
+The .NET 11 image is available for `linux/amd64` and `linux/arm64`. .NET runs natively on arm64, but Microsoft publishes `aapt2`, which compiles the Android resources, for x86_64 only. The arm64 image contains the libraries for it, but your host has to emulate x86_64:
 
-The .NET 10 image is `linux/amd64` only, because .NET 10 for Android has native build tools for x86_64 only. Run it on an x86_64 machine: under the x86_64 emulation of Docker Desktop on a Mac, `aapt2` crashes and the build stops responding.
+- **Docker Desktop on a Mac:** works by default.
+- **Linux on arm64**, for example the `ubuntu-24.04-arm` runners of GitHub: install the emulation once with
+
+  ```sh
+  docker run --privileged --rm tonistiigi/binfmt --install amd64
+  ```
+
+The .NET 10 image is `linux/amd64` only, because more build tools of .NET 10 for Android exist for x86_64 only. Run it on an x86_64 machine: under the x86_64 emulation of Docker Desktop on a Mac, `aapt2` crashes and the build stops responding.
 
 ## Solve common problems
 
@@ -223,6 +230,7 @@ The .NET 10 image is `linux/amd64` only, because .NET 10 for Android has native 
 | `No .NET MAUI project with an Android target framework` | Run `maui-build` in the folder of your app, or add the path of the `.csproj` file |
 | `… has no target framework net11.0-android` | Use the image of the .NET version of your project, for example `10.0.405` for `net10.0-android`, or set `--framework` |
 | `Found more than one Android project` | Add the `.csproj` file to build, for example `maui-build src/MyApp/MyApp.csproj` |
+| `XA0111: Unsupported version of AAPT2` on arm64 | Your host can't run x86_64 programs. Install the emulation, see [Run it on arm64](#run-it-on-arm64) |
 | `NETSDK1147: To build this project, the following workloads must be installed` | The project needs a workload other than `maui-android`. Install it with `dotnet workload install <id> --version $MAUI_WORKLOAD_VERSION` in your CI or in your own image |
 
 ## Development

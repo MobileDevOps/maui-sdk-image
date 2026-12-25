@@ -9,7 +9,7 @@ The image contains the command `maui-build` (source: `bin/maui-build`). It finds
 ## Conventions
 
 - One Dockerfile builds one image per .NET version. The stages `dotnet11` and `dotnet10` hold the versions, the build argument `DOTNET_MAJOR` selects one.
-- The .NET 11 image is for `linux/amd64` and `linux/arm64`. The .NET 10 image is `linux/amd64` only: its Android build tools contain native libraries for x86_64 only.
+- The .NET 11 image is for `linux/amd64` and `linux/arm64`. `aapt2` of .NET for Android exists for x86_64 only, so arm64 hosts need x86_64 emulation (the arm64 CI jobs install it with `tonistiigi/binfmt`). The .NET 10 image is `linux/amd64` only: more of its Android build tools exist for x86_64 only.
 - Pin every version, including the workload set. Verify downloads with a checksum.
 - Python extracts the .NET archive, because GNU tar of Ubuntu 26.04 fails under the x86_64 emulation of Docker Desktop.
 - Only Android can be built on Linux. Don't add iOS, Mac Catalyst or Windows workloads.

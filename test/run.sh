@@ -46,7 +46,8 @@ KEYSTORE_PASSWORD=test-store-pass KEY_PASSWORD=test-store-pass maui-build --form
   -p:AndroidSigningKeyPass=env:KEY_PASSWORD
 "$apksigner" verify --print-certs /tmp/signed/com.companyname.sample-Signed.apk | grep "CN=maui-sdk-image test"
 
-# Both formats as one option. MSBuild needs the ";" escaped.
+# Both formats as one option, in a new output folder of a clean build
+rm -r bin obj
 maui-build --format "apk;aab" --output /tmp/both
 test -s /tmp/both/com.companyname.sample-Signed.apk
 test -s /tmp/both/com.companyname.sample-Signed.aab
