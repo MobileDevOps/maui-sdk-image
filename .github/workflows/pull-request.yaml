@@ -1,0 +1,38 @@
+name: Pull Request
+
+on:
+  pull_request:
+    branches:
+      - master
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+      - name: Lint shell scripts
+        run: make lint
+
+  test:
+    # .NET 11 on amd64 and arm64, .NET 10 on amd64 only
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { dotnet: 11, runner: ubuntu-latest }
+          - { dotnet: 11, runner: ubuntu-24.04-arm }
+          - { dotnet: 10, runner: ubuntu-latest }
+    name: test (.NET ${{ matrix.dotnet }}, ${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout Repo
+        uses: actions/checkout@v7
+      - run: make test DOTNET=${{ matrix.dotnet }}

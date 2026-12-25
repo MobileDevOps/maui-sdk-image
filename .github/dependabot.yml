@@ -1,0 +1,23 @@
+version: 2
+
+multi-ecosystem-groups:
+  all-dependencies:                 # the single PR; name appears in its title
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 1
+    labels:
+      - "dependencies"
+      - "automated"
+
+updates:
+  - package-ecosystem: "docker"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "all-dependencies"
+    # Updates the base image mobiledevops/android-sdk-image. Dependabot can't update the
+    # .NET versions, see CONTRIBUTING.md
+
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    patterns: ["*"]
+    multi-ecosystem-group: "all-dependencies"

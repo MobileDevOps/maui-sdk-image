@@ -1,0 +1,139 @@
+#!/bin/bash
+# Builds the Android app of a .NET MAUI project: restores the NuGet packages and publishes
+# the .apk and .aab files.
+set -euo pipefail
+
+usage() {
+  cat <<'USAGE'
+Usage: maui-build [options] [<project>] [-- <dotnet publish arguments>]
+
+Builds the Android app of the .NET MAUI project into .apk and .aab files.
+
+<project> is a .csproj file or a folder with one. Without it, maui-build looks for the
+MAUI project in the current folder and its subfolders.
+
+Options:
+  --release              Build the release configuration (default)
+  --debug                Build the debug configuration
+  --framework <tfm>      Target framework, for example net11.0-android
+                         (default: the Android framework of the project for the installed .NET)
+  --format <formats>     apk, aab or apk;aab (default: the setting of the project)
+  --output <folder>      Folder for the files (default: bin/<configuration>/<tfm>/publish)
+  -h, --help             Show this help
+
+Arguments after -- go to dotnet publish, for example the signing properties. Use
+--output instead of -o or PublishDir, so that maui-build finds the files.
+
+Examples:
+  maui-build
+  maui-build --debug --format apk
+  maui-build src/MyApp/MyApp.csproj
+  maui-build -- -p:ApplicationDisplayVersion=1.2.0 -p:ApplicationVersion=42
+USAGE
+}
+
+step() { printf '\n==> %s\n' "$*"; }
+fail() { printf '\nError: %s\n' "$1" >&2; shift; [ $# -eq 0 ] || printf '  %s\n' "$@" >&2; exit 1; }
+
+configuration="Release"
+framework=""
+format=""
+output=""
+project=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --release) configuration="Release" ;;
+    --debug) configuration="Debug" ;;
+    --framework) [ $# -gt 1 ] || fail "--framework needs a value"; framework="$2"; shift ;;
+    --format) [ $# -gt 1 ] || fail "--format needs a value"; format="$2"; shift ;;
+    --output) [ $# -gt 1 ] || fail "--output needs a folder"; output="$2"; shift ;;
+    -h | --help) usage; exit 0 ;;
+    --) shift; break ;;
+    -*) usage >&2; fail "Unknown option: $1" ;;
+    *) [ -z "$project" ] || fail "Only one project is possible, got $project and $1"; project="$1" ;;
+  esac
+  shift
+done
+publish_args=("$@")
+
+case "$format" in
+  "" | apk | aab | "apk;aab" | "aab;apk") ;;
+  *) fail "Unknown format: $format" "Use apk, aab or \"apk;aab\"." ;;
+esac
+
+# --- Find the project -------------------------------------------------------------------
+
+root="$PWD"
+mount_hint=("Run the command in the folder of your app, and mount it with"
+  "-v \"\$PWD:/home/mobiledevops/app\" if you use docker run.")
+
+# Prints the .csproj files below a folder that build an Android app
+find_projects() {
+  find "$1" -maxdepth "$2" \( -name bin -o -name obj -o -name node_modules -o -name .git \) -prune -o \
+    -name '*.csproj' -type f -print 2> /dev/null \
+    | while read -r file; do grep -qE -- '-android' "$file" && echo "$file"; done | sort
+}
+
+if [ -z "$project" ]; then
+  mapfile -t projects < <(find_projects . 1)
+  [ ${#projects[@]} -gt 0 ] || mapfile -t projects < <(find_projects . 4)
+  [ ${#projects[@]} -gt 0 ] || fail "No .NET MAUI project with an Android target framework in $root" \
+    "${mount_hint[@]}"
+  [ ${#projects[@]} -eq 1 ] || fail "Found more than one Android project, add the one to build:" \
+    "${projects[@]/#/maui-build }"
+  project="${projects[0]}"
+elif [ -d "$project" ]; then
+  mapfile -t projects < <(find_projects "$project" 1)
+  [ ${#projects[@]} -eq 1 ] || fail "Found ${#projects[@]} Android projects in $project, add the .csproj file"
+  project="${projects[0]}"
+fi
+[ -f "$project" ] || fail "No project file $project" "${mount_hint[@]}"
+project="${project#./}"
+
+# The Android target framework for the major version of the installed .NET SDK
+dotnet_major="$(dotnet --version | cut -d. -f1)"
+if [ -z "$framework" ]; then
+  mapfile -t frameworks < <(grep -oE "net[0-9]+\.[0-9]+-android[0-9.]*" "$project" | sort -u)
+  for tfm in ${frameworks[@]+"${frameworks[@]}"}; do
+    [[ "$tfm" == "net$dotnet_major."* ]] && framework="$tfm"
+  done
+  [ -n "$framework" ] || fail "$project has no target framework net$dotnet_major.0-android" \
+    "Found: ${frameworks[*]:-none}" \
+    "This image builds with .NET $(dotnet --version). Use the image tag of the .NET version" \
+    "of your project, or set the framework with --framework."
+fi
+
+finish() {
+  local status=$?
+  # The container runs as root. Give the created files to the owner of the project, so
+  # that they can be changed and deleted on a Linux host.
+  local owner
+  owner="$(stat -c %u:%g "$root")"
+  if [ "$(id -u)" = "0" ] && [ "${owner%%:*}" != "0" ]; then
+    find "$root" -user 0 -exec chown -h "$owner" {} + 2> /dev/null || true
+  fi
+  exit "$status"
+}
+trap finish EXIT
+
+# --- Build ------------------------------------------------------------------------------
+
+args=(publish "$project" -f "$framework" -c "$configuration")
+# MSBuild separates properties at ";", so it has to be escaped
+[ -z "$format" ] || args+=("-p:AndroidPackageFormats=${format//;/%3B}")
+if [ -n "$output" ]; then
+  args+=(-o "$output")
+else
+  output="$(dirname "$project")/bin/$configuration/$framework/publish"
+fi
+
+step "Building $project for $framework ($configuration)"
+dotnet "${args[@]}" ${publish_args[@]+"${publish_args[@]}"}
+
+mapfile -t files < <(find "$output" -maxdepth 1 -type f \( -name '*.apk' -o -name '*.aab' \) 2> /dev/null | sort)
+[ ${#files[@]} -gt 0 ] || fail "The build created no .apk or .aab file in $output"
+
+step "Done"
+for file in "${files[@]}"; do
+  printf '%s (%s)\n' "${file#./}" "$(du -h "$file" | cut -f1)"
+done
